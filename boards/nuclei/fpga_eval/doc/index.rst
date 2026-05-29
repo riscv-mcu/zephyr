@@ -142,12 +142,12 @@ Here below are simple commands to setup development environment for **Windows 10
 .. code-block:: console
 
    # Install winget first if not installed, see https://learn.microsoft.com/en-us/windows/package-manager/
-   # Open a windows teriminal cmd.exe not PowerShell, and cd to directory where you want to install zephyr
+   # Open a windows terminal cmd.exe not PowerShell, and cd to directory where you want to install zephyr
    # eg. cd windows user home directory
    cd %HOMEPATH%
    # Check whether winget is installed via version check
    winget --version
-   # CMake 3.20.5 Python 3.10 Devicetree compiler 1.4.6 are offical recommended versions
+   # CMake 3.20.5 Python 3.10 Devicetree compiler 1.4.6 are official recommended versions
    # As of November 2024, Python 3.13 is not recommended for Zephyr development on Windows, as some required Python dependencies may be difficult to install.
    winget install Kitware.CMake Ninja-build.Ninja oss-winget.gperf python Git.Git oss-winget.dtc wget 7zip.7zip
    # check python version
@@ -179,7 +179,7 @@ Here below are simple commands to setup development environment for **Windows 10
    cd zephyr-sdk-0.17.0
    setup.cmd
    cd ..
-   # Check whether environment are all setup correctly via compiling amples/hello_world app
+   # Check whether environment are all setup correctly via compiling samples/hello_world app
    cd zephyr
    west build -b nuclei_fpga_eval samples/hello_world
 
@@ -222,7 +222,7 @@ You can find a pdf version of Zephyr 4.1 documentation here: https://docs.zephyr
    west build -b nuclei_fpga_eval
    # clean rebuild with --pristine
    west build -b nuclei_fpga_eval --pristine
-   # Here are tips about zephyr producied files
+   # Here are tips about zephyr produced files
    # then you can find the output elf in build/zephyr/zephyr.elf
    # find the final zephyr config in build/zephyr/.config
    # find the final map file in build/zephyr/zephyr_final.map
@@ -340,7 +340,9 @@ eg.
 
 If you want to do it just using openocd and gdb, you can debug zephyr application like below.
 
-> Make sure the following two terminal all setup zephyr development environment.
+.. note::
+
+   Make sure the following two terminals all have the zephyr development environment set up.
 
 1. Open a terminal and start OpenOCD with the configuration file for the Nuclei FPGA Evaluation Board:
 
@@ -352,7 +354,7 @@ If you want to do it just using openocd and gdb, you can debug zephyr applicatio
       where openocd
       # Start openocd with the configuration file for the Nuclei FPGA Evaluation Board
       # Make sure the HummingBird Debugger is connected to the board
-      # and the board is powered onand with correct bitstream loaded
+      # and the board is powered on and with correct bitstream loaded
       # If you are running for SMP system, eg SMP 2 Cores, you need to pass extra -c "set SMP 2"
       # eg. for SMP 2 Cores: openocd -c "set SMP 2" -c "set INIT 1" -f boards/nuclei/fpga_eval/support/openocd.cfg
       openocd -c "set INIT 1" -f boards/nuclei/fpga_eval/support/openocd.cfg
@@ -510,7 +512,7 @@ See commit 0308646ffcb for the full fix details.
 
 4. A sample west flash command log for programming
 
-If you dont modify where program is located(by default it is located in sram) and not modify ``boards/nuclei/fpga_eval/board.cmake`` to still use ram load via openocd.
+If you don't modify where program is located (by default it is located in sram) and don't modify ``boards/nuclei/fpga_eval/board.cmake`` to still use ram load via openocd.
 
 RAM is loaded at **0xa0000000**.
 
