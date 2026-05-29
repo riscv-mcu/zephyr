@@ -3,6 +3,7 @@
 zephyr_sources(
   entry.S
   soc.c
+  soc_irq.S
 )
 zephyr_include_directories(.)
 zephyr_include_directories(../NMSIS/Core/Include)

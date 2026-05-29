@@ -1,0 +1,14 @@
+/*
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#ifndef SOC_NUCLEI_EVALSOC_SOC_OFFSETS_H_
+#define SOC_NUCLEI_EVALSOC_SOC_OFFSETS_H_
+
+#ifdef CONFIG_RISCV_SOC_OFFSETS
+
+	#define GEN_SOC_OFFSET_SYMS()
+
+#endif  /* CONFIG_RISCV_SOC_OFFSETS */
+
+#endif  /* SOC_NUCLEI_EVALSOC_SOC_OFFSETS_H_ */
