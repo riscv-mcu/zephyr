@@ -7,6 +7,12 @@ Overview
 
    - Nuclei RISC-V CPU must support IREGION feature to run Zephyr.
 
+.. note::
+
+   - **Bugfix (2026-05-29)**: Fixed an issue where ``mintstatus.MIL`` (interrupt level) gets stuck at ``0xFF``
+     after context switch on Nuclei ECLIC, which blocks all lower-level interrupts.
+     See commit 0308646ffcb and :ref:`FAQ 3 <mintstatus-faq>` for details.
+
 The Nuclei FPGA Evaluation Board is common name for FPGA development boards such as
 DDR200T/MCU200T/KU060/VCU118/VU19P etc.
 
@@ -459,7 +465,50 @@ Or just del the build directory, eg. ``rm -rf build``, you may meet issue like t
 ``CMake Error: The source "C:/Work/Code/zephyrproject/zephyr/samples/hello_world/CMakeLists.txt" does not match the source "C:/Work/Code/zephyrproject/zephyr/CMakeLists.txt" used to
 generate cache.  Re-run cmake with a different source directory.``
 
-3. A sample west flash command log for programming
+.. _mintstatus-faq:
+
+3. Why does mintstatus get stuck at 0xFF after context switch?
+
+On Nuclei ECLIC, the interrupt level register ``mintstatus.MIL`` may get stuck at ``0xFF``
+(maximum level) after a context switch, causing all lower-level interrupts to be blocked.
+
+**Root cause:**
+
+The ECLIC interrupt handler ``__soc_handle_all_irqs`` uses the ``mnxti`` CSR to chain pending
+interrupts. Each ``mnxti`` read updates ``mintstatus.MIL`` to the current interrupt's level.
+After processing all interrupts, ``MIL`` is often left at ``0xFF``.
+
+The ECLIC hardware restores ``MIL`` from ``mcause.MPIL`` on ``mret`` **only if**
+``mcause.interrupt`` (bit 63 for RV64, bit 31 for RV32) is set. After a context switch,
+the exception stack frame (ESF) on the stack may belong to a different thread whose saved
+``mcause`` has ``interrupt=0`` (e.g. from an ``ecall``). When ``isr.S`` restores this
+``mcause`` and executes ``mret``, the hardware sees ``interrupt=0`` and does **not** restore
+``MIL``, leaving it stuck at ``0xFF``.
+
+**Fix:**
+
+Enable ``CONFIG_RISCV_SOC_CONTEXT_SAVE`` in the SoC Kconfig and implement
+``__soc_restore_context`` to force-set the ``mcause.interrupt`` bit in the saved ESF before
+``mret``. This ensures the hardware always restores ``MIL`` from ``MPIL``.
+
+The fix is implemented in ``soc/nuclei/nuclei_evalsoc/soc_irq.S``:
+
+.. code-block:: asm
+
+   __soc_restore_context:
+       addi a0, a0, -__struct_arch_esf_soc_context_OFFSET
+       ld t0, __struct_arch_esf_mcause_OFFSET(a0)
+       li t1, 1 << RISCV_MCAUSE_IRQ_POS
+       or t0, t0, t1
+       sd t0, __struct_arch_esf_mcause_OFFSET(a0)
+       ret
+
+This is the same approach used by the GD32VF103 SoC
+(``soc/gd/gd32/gd32vf103/soc_irq.S``).
+
+See commit 0308646ffcb for the full fix details.
+
+4. A sample west flash command log for programming
 
 If you dont modify where program is located(by default it is located in sram) and not modify ``boards/nuclei/fpga_eval/board.cmake`` to still use ram load via openocd.
 
@@ -563,7 +612,7 @@ The detailed changes needed to be made are described above in the previous secti
    Info : [riscv.cpu] Discarding values of dirty registers.
    shutdown command invoked
 
-4. Show me a sample build command and command log
+5. Show me a sample build command and command log
 
 .. code-block:: console
 
