@@ -268,6 +268,45 @@ eg.
    # WARN: This command dont support SMP system
    west flash
 
+Quick download using GDB script
+--------------------------------
+
+For quick download and run without ``west flash``, you can use the GDB script
+``boards/nuclei/fpga_eval/support/debug.gdb``.
+
+.. note::
+
+   You **must** start the OpenOCD GDB server first in a separate terminal before running the script:
+
+   .. code-block:: console
+
+      openocd -c "set INIT 1" -f boards/nuclei/fpga_eval/support/openocd.cfg
+
+Then in another terminal, build and download:
+
+.. code-block:: console
+
+   # Build the application
+   cd samples/hello_world
+   west build -b nuclei_fpga_eval
+   # Download and run using the GDB script (use path relative to zephyr root or absolute path)
+   riscv64-zephyr-elf-gdb build/zephyr/zephyr.elf -x ../../boards/nuclei/fpga_eval/support/debug.gdb -batch
+
+.. note::
+
+   The ``-x`` path is relative to the **current working directory**. If you are in
+   ``samples/hello_world``, use ``../../boards/nuclei/fpga_eval/support/debug.gdb``.
+   If you are in the zephyr root, use ``boards/nuclei/fpga_eval/support/debug.gdb``.
+   You can also use an absolute path.
+
+The script does the following steps automatically:
+
+1. Connect to OpenOCD (default ``localhost:3333``, modify as needed)
+2. Reset and halt the CPU
+3. Load the ELF file
+4. Set each CPU's PC to ``__nuclei_start`` (for SMP)
+5. Resume execution
+
 Otherwise, you can use the following steps to debug the application with Nuclei OpenOCD and HummingBird Debugger:
 
 .. code-block:: console
