@@ -11,7 +11,7 @@ Overview
 
    - **Bugfix (2026-05-29)**: Fixed an issue where ``mintstatus.MIL`` (interrupt level) gets stuck at ``0xFF``
      after context switch on Nuclei ECLIC, which blocks all lower-level interrupts.
-     See commit 0308646ffcb and :ref:`FAQ 3 <mintstatus-faq>` for details.
+     See commit 0308646ffcb and :ref:`the mintstatus FAQ entry <mintstatus-faq>` for details.
 
 The Nuclei FPGA Evaluation Board is common name for FPGA development boards such as
 DDR200T/MCU200T/KU060/VCU118/VU19P etc.
@@ -19,7 +19,9 @@ DDR200T/MCU200T/KU060/VCU118/VU19P etc.
 You can flash nuclei evaluation soc bitstream into these boards with Nuclei
 RISC-V CPU such as 200/300/600/900/1000 series.
 
-Currently we support Zephyr SMP and Non-SMP version, and Nuclei Qemu not yet able to run Zephyr on it, still working on it.
+Both SMP and Non-SMP configurations are supported. Zephyr can also be run on
+Nuclei QEMU, which is part of Nuclei Studio, in SMP configurations with up to
+16 harts, see :ref:`nuclei_qemu_run`.
 
 Default baudrate for Zephyr on Nuclei FPGA Evaluation Board is **115200**.
 
@@ -105,7 +107,8 @@ usual (see :ref:`build_an_application`) using the corresponding board name:
 
 .. note::
 
-   - Nuclei Qemu 2025.02 is not able to run Zephyr, please check the FAQ section.
+   - Running in QEMU requires Nuclei QEMU >= 2026.10, see
+     :ref:`nuclei_qemu_run` and :ref:`nuclei_qemu_version`.
 
    - By default, the nuclei evaluation soc is expecting a ``rv32imafdc`` bitstream,
    if you want to use ``rv64imafdc`` bitstream, you need to modify the KConfig configuration
@@ -231,6 +234,129 @@ You can find a pdf version of Zephyr 4.1 documentation here: https://docs.zephyr
    # find the final generated isr table in build/zephyr/isr_tables.c
    # find the zephyr elf section and entries in build/zephyr/zephyr.stat
    # and you can debug it with riscv64-zephyr-elf-gdb and Nuclei OpenOCD
+
+.. _nuclei_qemu_run:
+
+Running in Nuclei QEMU
+======================
+
+Nuclei QEMU can run Zephyr on Nuclei RISC-V cores without an FPGA board, including
+SMP configurations with several harts.
+
+.. note::
+
+   - Nuclei QEMU >= 2026.10 is required, older releases are not able to boot Zephyr
+     on Nuclei cores. How to check the version in use is described in
+     :ref:`nuclei_qemu_version`.
+   - Both ``rv32imafdc`` and ``rv64imafdc`` builds are supported.
+
+Add the Nuclei QEMU of Nuclei Studio to ``PATH`` and check the machine and CPU
+models:
+
+.. code-block:: console
+
+   # Nuclei QEMU is shipped with Nuclei Studio, add its bin directory to PATH
+   set NUCLEI_TOOL_ROOT=<install dir>\NucleiStudio\toolchain
+   set PATH=%NUCLEI_TOOL_ROOT%\qemu\bin;%PATH%
+   where qemu-system-riscv32
+   # the nuclei_evalsoc machine and the nuclei CPU models must be listed
+   qemu-system-riscv32 -M help | findstr nuclei
+   qemu-system-riscv32 -cpu help | findstr nuclei
+
+Running a single core application
+---------------------------------
+
+.. code-block:: console
+
+   # rv32imafdc core, e.g. n300fd
+   west build -b nuclei_fpga_eval --pristine samples/hello_world
+   qemu-system-riscv32 -M nuclei_evalsoc,download=sram -cpu nuclei-n300fd,ext= \
+       -smp 1 -icount shift=0 -nodefaults -nographic -serial stdio \
+       -kernel ./build/zephyr/zephyr.elf
+
+   # rv64imafdc core, e.g. nx900fd
+   # change riscv,isa and select 64BIT as described in the Building section first
+   west build -b nuclei_fpga_eval --pristine samples/hello_world
+   qemu-system-riscv64 -M nuclei_evalsoc,download=sram -cpu nuclei-nx900fd,ext= \
+       -smp 1 -icount shift=0 -nodefaults -nographic -serial stdio \
+       -kernel ./build/zephyr/zephyr.elf
+
+The console output of the application is printed to the terminal. Use ``Ctrl-A``
+followed by ``X`` to leave QEMU.
+
+``-icount shift=0`` gives the guest a deterministic virtual clock and it is
+optional. Remove it in the cases where timing sensitive code or an SMP
+configuration does not behave as expected.
+
+Running SMP applications
+------------------------
+
+The number of harts passed to ``-smp`` must match the Zephyr configuration:
+
+.. code-block:: console
+
+   # SMP with 2 harts, CONFIG_SMP=y and CONFIG_MP_MAX_NUM_CPUS=2
+   # -icount shift=0 is left out here, SMP runs better without it
+   west build -b nuclei_fpga_eval --pristine samples/arch/smp/pi
+   qemu-system-riscv32 -M nuclei_evalsoc,download=sram -cpu nuclei-n300fd,ext= \
+       -smp 2 -nodefaults -nographic -serial stdio \
+       -kernel ./build/zephyr/zephyr.elf
+
+.. note::
+
+   - ``CONFIG_MP_MAX_NUM_CPUS`` must be equal to the ``-smp`` value, otherwise the
+     additional harts are never started.
+   - ``dts/riscv/nuclei/evalsoc.dtsi`` provides eight ``cpu`` nodes by default.
+     When more harts are needed, add the missing nodes and extend the
+     ``interrupts-extended`` list of the ``clint`` node as well, because the
+     RISC-V SMP start up code maps harts by the order of the ``cpu`` nodes.
+   - Zephyr 4.1 limits ``MP_MAX_NUM_CPUS`` to 12 in ``kernel/Kconfig.smp``, relax
+     that ``range`` before running 16 harts.
+   - With more than eight harts the default 128K ``sram1`` window is too small for
+     the idle and interrupt stacks, point ``zephyr,sram`` to ``ddr0`` instead.
+
+Verified configurations
+-----------------------
+
+The following combinations were verified on Nuclei QEMU, using
+``samples/synchronization`` for the non-SMP configuration and
+``samples/arch/smp/pi`` for the SMP configurations:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 18 16 32 34
+
+   * - ISA
+     - Harts
+     - Application
+     - Expected output
+   * - ``rv32imafdc``
+     - 1
+     - ``samples/synchronization``
+     - thread greetings from cpu 0
+   * - ``rv32imafdc``
+     - 2, 4, 8, 16
+     - ``samples/arch/smp/pi``
+     - ``All 16 threads executed by N cores``
+   * - ``rv64imafdc``
+     - 1
+     - ``samples/synchronization``
+     - thread greetings from cpu 0
+   * - ``rv64imafdc``
+     - 2, 4, 8, 16
+     - ``samples/arch/smp/pi``
+     - ``All 16 threads executed by N cores``
+
+For example the 16 harts run on ``rv64imafdc`` prints:
+
+.. code-block:: console
+
+   *** Booting Zephyr OS build v4.1.0-50-gc0c75289eb09 ***
+   Calculate first 240 digits of Pi independently by 16 threads.
+   ...
+   Pi value calculated by thread #15: 31415926535897932384626433832795...
+   All 16 threads executed by 16 cores in 8 msec
+
 
 Flashing
 ========
@@ -424,57 +550,8 @@ If you want to do it just using openocd and gdb, you can debug zephyr applicatio
       (gdb) c
 
 
-FAQ
-===
-
-UART0 interrupt id may change due to different bitstream
----------------------------------------------------------
-
-If you run ``samples/subsys/shell/shell_module/``, and there is no output in console,
-please check whether the correct **UART0** interrupt id is ``51`` or ``19``.
-
-On some bitstream, the **UART0** interrupt id may be set to ``19`` instead of ``51``,
-please modify the ``uart0->interrupts`` in the dts file ``dts/riscv/nuclei/evalsoc.dtsi``
-to ``19`` if you encounter this issue.
-
-Example change: ``interrupts = <51 0>;`` -> ``interrupts = <19 0>;``
-
-Nuclei Qemu 2025.02 not able to run Zephyr
--------------------------------------------
-
-If you are using Nuclei Qemu 2025.02, it is not able to run zephyr on Nuclei CPU in Qemu.
-
-.. note::
-
-   - You need to download Nuclei Qemu development version from https://drive.weixin.qq.com/s?k=ABcAKgdSAFcNoqkNsB
-   - This qemu version also not support SMP, still working on it.
-
-And the source code related to Nuclei Qemu is pushed to  https://github.com/riscv-mcu/qemu/tree/nuclei/9.0
-
-Here are sample usage:
-
-.. code-block:: console
-
-   # cd to the zephyr project root directory
-   cd /path/to/zephyr
-   # Make sure you are using Nuclei Qemu
-   # Make sure you are using the development version of Nuclei Qemu
-   # QEMU emulator version 9.0.4 (v9.0.4-93-g34445bffa0-dirty)
-   where qemu-system-riscv64
-   # cd to application which you want to run, eg. samples/hello_world
-   cd samples/hello_world
-   west build -b nuclei_fpga_eval --pristine
-   # If you want to run on n300fd
-   qemu-system-riscv32 -M nuclei_evalsoc,download=sram -cpu nuclei-n300fd,ext= -smp 1 -icount shift=0 -nodefaults -nographic -serial stdio -kernel .\build\zephyr\zephyr.elf
-   # If you want to run on nx900fd
-   # CAUTION: you need to modify source code as described in Building section
-   # Change cpu configuration from rv32 to rv64
-   rm -rf build
-   west build -b nuclei_fpga_eval
-   qemu-system-riscv64 -M nuclei_evalsoc,download=sram -cpu nuclei-nx900fd,ext= -smp 1 -icount shift=0 -nodefaults -nographic -serial stdio -kernel .\build\zephyr\zephyr.elf
-
 Source Code Review
-------------------
+==================
 
 Please check the TODO items in the porting code and modify it to fit for your real SoC.
 
@@ -491,15 +568,59 @@ and implementation details by comparing the branches:
 FAQ
 ===
 
-1. Compile sample met following error ``zephyr/lib/libc/picolibc/locks.c:11:16: error: conflicting types for '__lock___libc_recursive_mutex'; have 'struct k_mutex'``
+UART0 interrupt id may change due to different bitstream
+---------------------------------------------------------
+
+If you run ``samples/subsys/shell/shell_module/``, and there is no output in console,
+please check whether the correct **UART0** interrupt id is ``51`` or ``19``.
+
+On some bitstream, the **UART0** interrupt id may be set to ``19`` instead of ``51``,
+please modify the ``uart0->interrupts`` in the dts file ``dts/riscv/nuclei/evalsoc.dtsi``
+to ``19`` if you encounter this issue.
+
+Example change: ``interrupts = <51 0>;`` -> ``interrupts = <19 0>;``
+
+.. _nuclei_qemu_version:
+
+Nuclei QEMU version requirements
+--------------------------------
+
+Nuclei QEMU >= 2026.10 is required. Releases older than 2026.10, such as Nuclei QEMU 2025.02,
+are not able to boot Zephyr on Nuclei cores.
+
+Please double check the version of the QEMU in use before investigating a problem:
+
+.. code-block:: console
+
+   where qemu-system-riscv32
+   qemu-system-riscv32 --version
+   # Nuclei QEMU 2026.10 prints
+   # QEMU emulator version 9.0.4 (v9.0.4-302-gd2e9c7cc0f)
+
+.. note::
+
+   - Both non-SMP and SMP configurations up to 16 harts are supported.
+   - The source code of Nuclei QEMU is published at
+     https://github.com/riscv-mcu/qemu/tree/nuclei/9.0
+
+The build and run commands are described in :ref:`nuclei_qemu_run`.
+
+Compile error: conflicting types for ``__lock___libc_recursive_mutex``
+----------------------------------------------------------------------
+
+Compile sample met following error
+``zephyr/lib/libc/picolibc/locks.c:11:16: error: conflicting types for '__lock___libc_recursive_mutex'; have 'struct k_mutex'``
 
 See https://github.com/zephyrproject-rtos/zephyr/issues/92505 and https://docs.google.com/spreadsheets/d/1wzGJLRuR6urTgnDFUqKk7pEB8O6vWu6Sxziw_KROxMA/edit?gid=0#gid=0
 
 Zephyr **v4.1.0** is compatible with Zephyr SDK **0.17.0**, Partially compatible with later versions, please download Zephyr SDK 0.17.0
 
-2. Why I changed dts or somethings error, the elf file is not updated?
+The elf file is not updated after changing the dts
+--------------------------------------------------
 
-You need to do a full clean build, eg. ``west build -b nuclei_fpga_eval --pristine``, see https://docs.zephyrproject.org/4.1.0/develop/west/build-flash-debug.html#pristine-builds
+After changing the dts or something else, the elf file is not updated, you need to
+do a full clean build, eg. ``west build -b nuclei_fpga_eval --pristine``, see
+https://docs.zephyrproject.org/4.1.0/develop/west/build-flash-debug.html#pristine-builds
 
 Or just del the build directory, eg. ``rm -rf build``, you may meet issue like this
 
@@ -508,7 +629,8 @@ generate cache.  Re-run cmake with a different source directory.``
 
 .. _mintstatus-faq:
 
-3. Why does mintstatus get stuck at 0xFF after context switch?
+mintstatus gets stuck at 0xFF after a context switch
+----------------------------------------------------
 
 On Nuclei ECLIC, the interrupt level register ``mintstatus.MIL`` may get stuck at ``0xFF``
 (maximum level) after a context switch, causing all lower-level interrupts to be blocked.
@@ -549,7 +671,11 @@ This is the same approach used by the GD32VF103 SoC
 
 See commit 0308646ffcb for the full fix details.
 
-4. A sample west flash command log for programming
+Sample build and flash logs
+===========================
+
+Programming to SRAM
+-------------------
 
 If you don't modify where program is located (by default it is located in sram) and don't modify ``boards/nuclei/fpga_eval/board.cmake`` to still use ram load via openocd.
 
@@ -593,6 +719,9 @@ Then you can execute ``west flash`` and will see a successful **ram load** log l
    4 bytes written at address 0xa00050bc
    downloaded 20672 bytes in 0.340849s (59.227 KiB/s)
    shutdown command invoked
+
+Programming to flash
+--------------------
 
 If you have changed ``boards/nuclei/fpga_eval/nuclei_fpga_eval.dts`` to let flash region point to real flash and changed ``boards/nuclei/fpga_eval/board.cmake``,
 and **rebuild** the sample project, you can execute ``west flash`` and will see a successful **flash programming** log like this
@@ -653,7 +782,8 @@ The detailed changes needed to be made are described above in the previous secti
    Info : [riscv.cpu] Discarding values of dirty registers.
    shutdown command invoked
 
-5. Show me a sample build command and command log
+Building ``samples/hello_world``
+--------------------------------
 
 .. code-block:: console
 
